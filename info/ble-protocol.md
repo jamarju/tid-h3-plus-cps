@@ -17,6 +17,17 @@ AT+BAUD?\r\n
 [0x06]
 ```
 
+## Firmware version
+
+The same service has a second pair of characteristics for AT commands: write to
+`0xFF22`, answers on `0xFF21`. Checked on a radio with firmware 1.0.50:
+
+```
+AT+GMR\r\n  ->  +VERSION: TID H3 SLAVE Module V1.0.50\r\nOK
+```
+
+It is the same text that the radio shows in its menu. No programming session is needed.
+
 ## Read Command
 
 ```javascript

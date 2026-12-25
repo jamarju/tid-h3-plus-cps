@@ -7,6 +7,8 @@ const BLE = {
     SERVICE_UUID: 0xFF00,
     CHAR_NOTIFY_UUID: 0xFF01,
     CHAR_WRITE_UUID: 0xFF02,
+    CHAR_AT_NOTIFY_UUID: 0xFF21,  // Answers to the AT commands
+    CHAR_AT_WRITE_UUID: 0xFF22,
 
     // Protocol constants
     MEMORY_START: 0x0000,
@@ -61,6 +63,7 @@ const BLE = {
     notifyChar: null,
     writeChar: null,
     connected: false,
+    firmwareVersion: null,  // e.g. 'V1.0.50'; null if the radio does not tell
 
     // Read state
     readBuffer: null,
@@ -142,11 +145,61 @@ const BLE = {
                 (e) => this.handleNotification(e));
 
             this.connected = true;
+            this.firmwareVersion = await this.readFirmwareVersion();
+            if (!this.connected) {
+                throw new Error('Radio disconnected');
+            }
             return true;
         } catch (err) {
             console.error('BLE connect error:', err);
             this.connected = false;
             throw err;
+        }
+    },
+
+    /**
+     * Ask the radio for its firmware version (AT+GMR).
+     * The radio answers "+VERSION: TID H3 SLAVE Module V1.0.50\r\nOK".
+     * Optional: any failure gives null and the connection goes on.
+     * @param {number} timeout - Timeout in milliseconds
+     * @returns {Promise<string|null>} Version, or null
+     */
+    async readFirmwareVersion(timeout = 1500) {
+        let notifyChar = null;
+        let onAnswer = null;
+        let timer = null;
+        const query = async () => {
+            const writeChar = await this.service.getCharacteristic(this.CHAR_AT_WRITE_UUID);
+            notifyChar = await this.service.getCharacteristic(this.CHAR_AT_NOTIFY_UUID);
+            await notifyChar.startNotifications();
+            const answer = new Promise(resolve => {
+                onAnswer = (event) => {
+                    const text = new TextDecoder().decode(event.target.value);
+                    const match = /^\+VERSION:.*?(\S+)\s*\r?\nOK/.exec(text);
+                    if (match) resolve(match[1]);
+                };
+                notifyChar.addEventListener('characteristicvaluechanged', onAnswer);
+            });
+            this.trace('> AT+GMR');
+            await writeChar.writeValue(new TextEncoder().encode('AT+GMR\r\n'));
+            return answer;
+        };
+
+        try {
+            const version = await Promise.race([
+                query(),
+                new Promise(resolve => { timer = setTimeout(() => resolve(null), timeout); })
+            ]);
+            this.trace(version ? `< firmware ${version}` : '! no firmware version');
+            return version;
+        } catch (err) {
+            this.trace(`! no firmware version: ${err.message}`);
+            return null;
+        } finally {
+            clearTimeout(timer);
+            if (notifyChar && onAnswer) {
+                notifyChar.removeEventListener('characteristicvaluechanged', onAnswer);
+            }
         }
     },
 
@@ -165,6 +218,7 @@ const BLE = {
      */
     handleDisconnect() {
         this.connected = false;
+        this.firmwareVersion = null;
         this.device = null;
         this.server = null;
         this.service = null;
@@ -445,9 +499,10 @@ const BLE = {
                 const addrHi = (addr >> 8) & 0xFF;
                 const addrLo = addr & 0xFF;
                 const actualLen = Math.min(this.CHUNK_SIZE, rangeEnd - addr, data.length - addr);
-                const chunk = data.slice(addr, addr + actualLen);
+                // The protocol requires 32 bytes. When the range ends inside the block, the rest
+                // is the data that was read, so that the radio keeps it.
+                const chunk = data.slice(addr, addr + this.CHUNK_SIZE);
 
-                // Always send 32 bytes - pad with 0xFF if needed (protocol requires 0x20)
                 const paddedChunk = new Uint8Array(this.CHUNK_SIZE);
                 paddedChunk.fill(0xFF);
                 paddedChunk.set(chunk, 0);

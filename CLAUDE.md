@@ -96,7 +96,7 @@ Session 21 - VFO Work Mode & Channel Selection
 
 ## TODO items
 
-1. **Firmware Version** - It'd be nice to check compatibility, but we haven't figure out how to extract it from the radio.
+1. **Firmware Version** - Shown next to the connection status (`AT+GMR`, see `info/ble-protocol.md`). It'd be nice to warn about untested versions.
 2. **SMS Messages** - Not found in 16KB dump, in-app edidion of inbox, drafts, outbox nice to have.
 3. **Bluetooth Toggle** - Dumped with Windows CPS via USB in on/off states but no differences. Windows CPS dump is limited to 8 B so perhaps is above that.
 

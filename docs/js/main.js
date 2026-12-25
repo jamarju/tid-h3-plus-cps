@@ -141,7 +141,8 @@ const App = {
         this.elements.btnWrite.disabled = !this.connected;
         this.elements.btnWriteDropdown.disabled = !this.connected;
 
-        this.elements.connectionStatus.textContent = this.connected ? 'Connected' : 'Disconnected';
+        const version = BLE.firmwareVersion ? ` - FW ${BLE.firmwareVersion}` : '';
+        this.elements.connectionStatus.textContent = this.connected ? 'Connected' + version : 'Disconnected';
         this.elements.connectionStatus.classList.toggle('connected', this.connected);
 
         this.elements.btnConnect.textContent = this.connected ? 'Disconnect' : 'Connect';
