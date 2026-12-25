@@ -127,9 +127,10 @@ Record layout (offsets are relative to a channel’s base):
 | 0x0CA3 | Power-on display | 14 | Bits 6–7: 0=voltage, 1=message, 2=picture | [1] |
 | 0x0CA4 | VFO A current channel |  | 1 byte: channel number (1-199, 1-indexed) | [1] |
 | 0x0CA5 | VFO B current channel |  | 1 byte: channel number (1-199, 1-indexed) | [1] |
-| 0x0CA6 | (undocumented) |  | Included in the documented VFO state range (0x0CA4–0x0CA6) | [1] |
+| 0x0CA6 | Current FM memory |  | 1 byte: FM memory number (1–25) | [1] |
 | 0x0CA7 | VOX level (+ STUN/KILL flags) | 3 | Bits 0–2: 0=off, 1–5=level; Bit 3: STUN (0=off,1=on); Bit 4: KILL (0=off,1=on) | [1] |
-| 0x0CA8 | Step freq | 2 | Stored in high nibble; values: 0=2.5K, 1=5K, 2=6.25K, 3=10K, 4=12.5K, 5=25K, 6=50K, 7=0.5K, 8=8.33K | [1] |
+| 0x0CA7 | STE | 23 | Bit 6: 0=off, 1=on (firmware 1.0.50) | [1] |
+| 0x0CA8 | Step freq | 2 | High nibble: VFO A, low nibble: VFO B; values: 0=2.5K, 1=5K, 2=6.25K, 3=10K, 4=12.5K, 5=25K, 6=50K, 7=0.5K, 8=8.33K | [1] |
 | 0x0CA9 | Squelch level | 1 | 0=off, 1–9=level | [1] |
 | 0x0CAA | TOT | 5 | 0=off, 1=30s, 2=60s, 3=90s, 4=120s, 5=150s, 6=180s, 7=210s | [1] |
 | 0x0CAB | Roger beep | 6 | Bits 6–7: 0=off, 1=tone1, 2=tone2 | [1] |
@@ -390,14 +391,14 @@ Used when Power-on display (menu 14) is set to “message”.
 
 | Offset | Setting | Menu # | Encoding | Source |
 |--------|---------|--------|----------|--------|
-| 0x1F02 | STE (squelch tail elimination) |  | 0=off, 1–10 (seconds) | [2] |
-| 0x1F03 | Repeater tone delay |  | 0=off, 1–10 (seconds) | [2] |
+| 0x1F02 | STE (squelch tail elimination) |  | 0=off, 1–10 (seconds). Not read by firmware 1.0.50 | [2] |
+| 0x1F03 | Repeater tone delay |  | 0=off, 1–10 (seconds). Not read by firmware 1.0.50 | [2] |
 | 0x1F20 | MIC gain | 33 | 0–9 | [1] |
 | 0x1F28 | Language | 21 | 0=en, 1=cn, 2=tr, 3=ru, 4=de, 5=es, 6=it, 7=fr | [1] |
 | 0x1F29 | Display | 15 | 0=single, 1=dual, 2=classic | [1] |
 | 0x1F2A | Menu color | 42 | 0=blue, 1=red, 2=green, 3=yellow, 4=purple, 5=orange, 6=lightblue, 7=cyan, 8=gray, 9=darkblue, 10=lightgreen, 11=brown, 12=pink, 13=B.red, 14=G.blue, 15=L.gray, 16=LG.blue, 17=LB.blue | [1] |
 | 0x1F2B–0x1F2C | Scan freq range upper |  | 16-bit little-endian, MHz (e.g. 0x0257=599 MHz) | [1] |
-| 0x1F2D | Scan freq range lower |  | 8-bit, MHz (e.g. 0x42=66 MHz) | [1] |
+| 0x1F2D–0x1F2E | Scan freq range lower |  | 16-bit little-endian, MHz (e.g. 0x0190=400 MHz) | [1] |
 | 0x1F2F | Scan hang time |  | (seconds × 2) − 1; range 0.5s–10.0s (values 0–19) | [1] |
 | 0x1F30 | Bluetooth? |  | Unverified: CHIRP claims bit 7; dumps suggest bit 0 (0x01); toggling didn’t disable radio bluetooth; real location unknown | [2] |
 | 0x1F50–0x1F5D | TX power tune (low power) | CPS-only | 14 bytes: power factors (0–255) for various bands (see breakdown) | [2] |
@@ -432,16 +433,16 @@ Note: H3-Plus has only low/high power (no mid power). H8 has 3 power levels.
 | Offset | Setting | Menu # | Encoding | Source |
 |--------|---------|--------|----------|--------|
 | 0x3004 | Active VFO |  | 0=A, 1=B | [1] |
-| 0x300A | STE | 23 | Bit 7: 0=off, 1=on | [1] |
 | 0x300A | Alarm mode | 22 | Bits 4–5: 0=on site, 2=tx alarm | [1] |
 | 0x300B | PTT delay | 20 | Bits 0–5: raw; value = (raw + 1) × 100 ms | [1] |
-| 0x300C | Talk around | 25 | 0=off, 1=on | [1] |
+| 0x300C | Talk around | 25 | Bit 0: 0=off, 1=on (bit 5: keypad locked) | [1] |
 | 0x3022 | Morse enable, TX speed, tone | Firmware 1.0.50 | Bit 0: Morse; bits 1–3: TX speed code; bits 4–6: tone code; bit 7 unknown | [1] |
 | 0x3023 | Morse RX threshold | Firmware 1.0.50 | 0=Weak, 1=Med-weak, 2=Medium, 3=Med-strong, 4=Strong; `0xFF` is the untouched factory default | [1] |
 
 ### 0x300A - Packed byte
 
-0x300A combines STE (bit 7) and Alarm mode (bits 4–5).
+0x300A holds Alarm mode (bits 4–5). Firmware 1.0.50 does not read bit 7, which
+this document used to describe as STE: the STE menu writes 0x0CA7 bit 6.
 
 ### 0x3022–0x3023 - Morse settings (firmware 1.0.50)
 

@@ -170,6 +170,7 @@ const Settings = {
 
         // Selects - TX Settings
         this.setSelectValue('stepFreq', this.settings.stepFreq);
+        this.setSelectValue('stepFreqB', this.settings.stepFreqB);
         this.setSelectValue('tot', this.settings.tot);
         this.setSelectValue('pttDelay', this.settings.pttDelay);
         // Note: Modulation is per-VFO, set in VFO A/B sections below

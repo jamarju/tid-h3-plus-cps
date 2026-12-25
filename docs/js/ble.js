@@ -788,7 +788,7 @@ const BLE = {
      *   0x1820-0x1822: ANI-Edit
      *   0x1C00-0x1C2F: Startup messages
      *   0x1F20-0x1F2A: Secondary settings
-     *   0x3000+: Extended settings (STE, PTT Delay, Alarm, Talk Around, Morse)
+     *   0x3000+: Extended settings (PTT Delay, Alarm, Talk Around, Morse)
      *
      * @param {Uint8Array} data - Raw memory
      * @param {number} offset - Settings offset (unused, using absolute addresses)
@@ -819,8 +819,9 @@ const BLE = {
             // [1] Squelch Level - 0xCA9: 0=off, 1-9=level
             squelchLevel: data[0xCA9] || 0,
 
-            // [2] Step Freq - 0xCA8 upper nibble: 0=2.5K,1=5K,2=6.25K,3=10K,4=12.5K,5=25K,6=50K,7=0.5K,8=8.33K
+            // [2] Step Freq - 0xCA8, upper nibble = VFO A, lower nibble = VFO B: 0=2.5K,1=5K,2=6.25K,3=10K,4=12.5K,5=25K,6=50K,7=0.5K,8=8.33K
             stepFreq: (data[0xCA8] >> 4) & 0x0F,
+            stepFreqB: data[0xCA8] & 0x0F,
 
             // [3] VOX Level - 0xCA7 bits 0-2: 0=off, 1-5=level
             voxGain: flags0xCA7 & 0x07,
@@ -882,14 +883,14 @@ const BLE = {
             // [22] Alarm Mode - 0x300A bits 4-5: 0=on site, 2=tx alarm
             alarmMode: (flags0x300A >> 4) & 0x03,
 
-            // [23] STE - 0x300A bit 7: 0=off, 1=on
-            ste: !!(flags0x300A & 0x80),
+            // [23] STE - 0xCA7 bit 6: 0=off, 1=on (firmware 1.0.50 does not read 0x300A bit 7)
+            ste: !!(flags0xCA7 & 0x40),
 
             // [24] Tone Burst - 0xCA2 bits 4-5: 0=1000Hz, 1=1450Hz, 2=1750Hz, 3=2100Hz
             toneBurst: (flags0xCA2 >> 4) & 0x03,
 
-            // [25] Talk Around - 0x300C: 0=off, 1=on
-            talkAround: data[0x300C] || 0,
+            // [25] Talk Around - 0x300C bit 0: 0=off, 1=on (bit 5 = keypad locked)
+            talkAround: !!(data[0x300C] & 0x01),
 
             // [26] FM Interrupt - 0xCA2 bit 3: 0=off, 1=on
             fmInterrupt: !!(flags0xCA2 & 0x08),
@@ -949,7 +950,7 @@ const BLE = {
             // Scan Settings (non-menu)
             scanMode: (flags0xCA1 >> 6) & 0x03,  // 0x0CA1 bits 6-7: 0=TO, 1=CO, 2=SE
             scanHangTime: data[0x1F2F] || 0,     // 0x1F2F: (seconds * 2) - 1, range 0-19
-            scanFreqLower: data[0x1F2D] || 0,    // 0x1F2D: 8-bit MHz
+            scanFreqLower: (data[0x1F2D] || 0) | ((data[0x1F2E] || 0) << 8),  // 0x1F2D-0x1F2E: 16-bit LE MHz
             scanFreqUpper: (data[0x1F2B] || 0) | ((data[0x1F2C] || 0) << 8),  // 0x1F2B-0x1F2C: 16-bit LE MHz
 
             // Morse settings added in firmware 1.0.50.
@@ -1538,17 +1539,16 @@ const BLE = {
         // 0xCA5: VFO B current channel (1-indexed, same as radio display)
         buffer[0xCA5] = settings.vfoB?.channel || 1;
 
-        // 0xCA7: VOX Level [3] (bits 0-2), STUN (bit 3), KILL (bit 4)
+        // 0xCA7: VOX Level [3] (bits 0-2), STUN (bit 3), KILL (bit 4), STE [23] (bit 6)
         let flags0xCA7 = buffer[0xCA7] || 0;
         flags0xCA7 = (flags0xCA7 & ~0x07) | ((settings.voxGain || 0) & 0x07);  // Bits 0-2: VOX
         if (settings.stun) flags0xCA7 |= 0x08; else flags0xCA7 &= ~0x08;       // Bit 3: STUN
         if (settings.kill) flags0xCA7 |= 0x10; else flags0xCA7 &= ~0x10;       // Bit 4: KILL
+        if (settings.ste) flags0xCA7 |= 0x40; else flags0xCA7 &= ~0x40;        // Bit 6: STE
         buffer[0xCA7] = flags0xCA7;
 
-        // 0xCA8: Step Freq [2] - upper nibble
-        let val0xCA8 = buffer[0xCA8] || 0;
-        val0xCA8 = (val0xCA8 & 0x0F) | ((settings.stepFreq || 0) << 4);
-        buffer[0xCA8] = val0xCA8;
+        // 0xCA8: Step Freq [2] - upper nibble = VFO A, lower nibble = VFO B
+        buffer[0xCA8] = ((settings.stepFreq || 0) << 4) | ((settings.stepFreqB || 0) & 0x0F);
 
         // 0xCA9: Squelch Level [1]
         buffer[0xCA9] = settings.squelchLevel || 0;
@@ -1653,8 +1653,10 @@ const BLE = {
         buffer[0x1F2B] = scanUpper & 0xFF;
         buffer[0x1F2C] = (scanUpper >> 8) & 0xFF;
 
-        // 0x1F2D: Scan Freq Range Lower (8-bit, MHz)
-        buffer[0x1F2D] = settings.scanFreqLower || 0;
+        // 0x1F2D-0x1F2E: Scan Freq Range Lower (16-bit LE, MHz)
+        const scanLower = settings.scanFreqLower || 0;
+        buffer[0x1F2D] = scanLower & 0xFF;
+        buffer[0x1F2E] = (scanLower >> 8) & 0xFF;
 
         // 0x1F2F: Scan Hang Time ((seconds * 2) - 1, range 0-19)
         buffer[0x1F2F] = settings.scanHangTime || 0;
@@ -1673,9 +1675,8 @@ const BLE = {
         // 0x3004: Active VFO (0=A, 1=B)
         buffer[0x3004] = settings.activeVfo || 0;
 
-        // 0x300A: bit 7=STE[23], bits 4-5=Alarm Mode[22]
+        // 0x300A: bits 4-5=Alarm Mode[22]; the other bits are kept
         let flags0x300A = buffer[0x300A] || 0;
-        if (settings.ste) flags0x300A |= 0x80; else flags0x300A &= ~0x80;
         flags0x300A = (flags0x300A & ~0x30) | ((settings.alarmMode || 0) << 4);
         buffer[0x300A] = flags0x300A;
 
@@ -1684,8 +1685,8 @@ const BLE = {
         val0x300B = (val0x300B & ~0x3F) | ((settings.pttDelay || 0) & 0x3F);
         buffer[0x300B] = val0x300B;
 
-        // 0x300C: Talk Around [25]
-        buffer[0x300C] = settings.talkAround || 0;
+        // 0x300C: Talk Around [25] - bit 0; the other bits (5 = keypad locked) are kept
+        buffer[0x300C] = ((buffer[0x300C] || 0) & ~0x01) | (settings.talkAround ? 0x01 : 0);
 
         // ===== 0x3022-0x3023: Morse settings (firmware 1.0.50) =====
         // 0x3022: bit0=Morse, bits1-3=TX speed code, bits4-6=tone code, bit7 unknown

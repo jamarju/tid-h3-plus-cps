@@ -59,8 +59,8 @@ const Debug = {
         { start: 0x0CA4, end: 0x0CA4, description: 'VFO A current channel' },
         { start: 0x0CA5, end: 0x0CA5, description: 'VFO B current channel' },
         { start: 0x0CA6, end: 0x0CA6, description: '(undocumented) - in VFO state range but purpose unknown' },
-        { start: 0x0CA7, end: 0x0CA7, description: 'Flags: bit0-2=VOXLevel[3] (0=off,1-5=level), bit3=STUN, bit4=KILL' },
-        { start: 0x0CA8, end: 0x0CA8, description: 'Step Freq [2]: upper nibble (0-8)' },
+        { start: 0x0CA7, end: 0x0CA7, description: 'Flags: bit0-2=VOXLevel[3] (0=off,1-5=level), bit3=STUN, bit4=KILL, bit6=STE[23]' },
+        { start: 0x0CA8, end: 0x0CA8, description: 'Step Freq [2]: upper nibble=VFO A, lower nibble=VFO B (0-8)' },
         { start: 0x0CA9, end: 0x0CA9, description: 'Squelch Level [1]: 0=off, 1-9=level' },
         { start: 0x0CAA, end: 0x0CAA, description: 'TOT [5]: 0=off, 1=30s ... 7=210s' },
         { start: 0x0CAB, end: 0x0CAB, description: 'Flags: bit6-7=Roger[6], bit4=200Tx, bit3=350Tx, bit2=500Tx' },
@@ -161,7 +161,7 @@ const Debug = {
         { start: 0x1F29, end: 0x1F29, description: 'Display [15]: 0=single, 1=dual, 2=classic' },
         { start: 0x1F2A, end: 0x1F2A, description: 'Menu Color [42]: 0-17' },
         { start: 0x1F2B, end: 0x1F2C, description: 'Scan Freq Range Upper: 16-bit little-endian (MHz)' },
-        { start: 0x1F2D, end: 0x1F2D, description: 'Scan Freq Range Lower: 8-bit (MHz)' },
+        { start: 0x1F2D, end: 0x1F2E, description: 'Scan Freq Range Lower: 16-bit little-endian (MHz)' },
         { start: 0x1F2F, end: 0x1F2F, description: 'Scan Hang Time: (seconds * 2) - 1, range 0.5s-10.0s' },
         { start: 0x1F30, end: 0x1F30, description: 'Bluetooth? UNVERIFIED. CHIRP=bit7, dump=bit0, but toggle test failed. Need USB CPS on/off comparison.' },
 
@@ -197,9 +197,9 @@ const Debug = {
 
         // Extended settings (0x3000+)
         { start: 0x3004, end: 0x3004, description: 'Active VFO: 0=A, 1=B' },
-        { start: 0x300A, end: 0x300A, description: 'Flags: bit7=STE[23], bit4-5=AlarmMode[22]' },
+        { start: 0x300A, end: 0x300A, description: 'Flags: bit4-5=AlarmMode[22] (0=on site, 2=TX alarm)' },
         { start: 0x300B, end: 0x300B, description: 'PTT Delay [20]: bits0-5, value=(raw+1)*100ms' },
-        { start: 0x300C, end: 0x300C, description: 'Talk Around [25]: 0=off, 1=on' },
+        { start: 0x300C, end: 0x300C, description: 'Flags: bit0=Talk Around [25], bit5=keypad locked' },
 
         // Morse settings added in firmware 1.0.50
         { start: 0x3022, end: 0x3022, description: 'Morse: bit0=on/off; bits1-3=TX speed (0=5,1=8,2=12,3=18,4=24 WPM); bits4-6=tone (0=500,1=600,2=700,3=800,4=1000 Hz); bit7 unknown' },

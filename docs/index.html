@@ -263,7 +263,7 @@
                         <input type="checkbox" id="ste">
                     </div>
                     <div class="setting-row">
-                        <label for="rpSte" title="Repeater Squelch Tail Elimination delay in seconds. Reduces squelch tail noise on repeater use.">STE Delay</label>
+                        <label for="rpSte" title="Repeater Squelch Tail Elimination delay in seconds. Reduces squelch tail noise on repeater use. Firmware 1.0.50 does not read it.">STE Delay (no effect)</label>
                         <select id="rpSte">
                             <option value="0">Off</option>
                             <option value="1">1s</option>
@@ -279,7 +279,7 @@
                         </select>
                     </div>
                     <div class="setting-row">
-                        <label for="rpToneDelay" title="Repeater tone delay in seconds. Delays transmission of repeater tone.">Repeater Tone Delay</label>
+                        <label for="rpToneDelay" title="Repeater tone delay in seconds. Delays transmission of repeater tone. Firmware 1.0.50 does not read it.">Repeater Tone Delay (no effect)</label>
                         <select id="rpToneDelay">
                             <option value="0">Off</option>
                             <option value="1">1s</option>
@@ -316,8 +316,22 @@
                 <div class="settings-group">
                     <h3>TX Settings</h3>
                     <div class="setting-row">
-                        <label for="stepFreq" title="Frequency step size when tuning with the dial in VFO mode. 12.5K is standard for most radios."><span class="setting-index">02</span> Step Freq</label>
+                        <label for="stepFreq" title="Frequency step size when tuning with the dial in VFO mode on VFO A. 12.5K is standard for most radios."><span class="setting-index">02</span> Step Freq A</label>
                         <select id="stepFreq">
+                            <option value="0">2.5K</option>
+                            <option value="1">5.0K</option>
+                            <option value="2">6.25K</option>
+                            <option value="3">10K</option>
+                            <option value="4">12.5K</option>
+                            <option value="5">25K</option>
+                            <option value="6">50K</option>
+                            <option value="7">0.5K</option>
+                            <option value="8">8.33K</option>
+                        </select>
+                    </div>
+                    <div class="setting-row">
+                        <label for="stepFreqB" title="Frequency step size when tuning with the dial in VFO mode on VFO B. 12.5K is standard for most radios."><span class="setting-index">02</span> Step Freq B</label>
+                        <select id="stepFreqB">
                             <option value="0">2.5K</option>
                             <option value="1">5.0K</option>
                             <option value="2">6.25K</option>
@@ -435,12 +449,12 @@
                         </select>
                     </div>
                     <div class="setting-row">
-                        <label for="scanFreqLower" title="Lower frequency limit for scan range in MHz (0-255 MHz)">Scan Freq Lower (MHz)</label>
-                        <input type="number" id="scanFreqLower" min="0" max="255" class="text-input" placeholder="66">
+                        <label for="scanFreqLower" title="Lower frequency limit for scan range in MHz (0-600 MHz), below the upper limit">Scan Freq Lower (MHz)</label>
+                        <input type="number" id="scanFreqLower" min="0" max="600" class="text-input" placeholder="66">
                     </div>
                     <div class="setting-row">
-                        <label for="scanFreqUpper" title="Upper frequency limit for scan range in MHz (0-599 MHz)">Scan Freq Upper (MHz)</label>
-                        <input type="number" id="scanFreqUpper" min="0" max="599" class="text-input" placeholder="599">
+                        <label for="scanFreqUpper" title="Upper frequency limit for scan range in MHz (0-600 MHz)">Scan Freq Upper (MHz)</label>
+                        <input type="number" id="scanFreqUpper" min="0" max="600" class="text-input" placeholder="599">
                     </div>
                 </div>
 
@@ -725,18 +739,18 @@
                     <h4 style="margin-top: 20px; margin-bottom: 10px; color: #666;">PTT ID Sequences</h4>
                     <div class="setting-row">
                         <label for="dtmfBotCode" title="DTMF sequence transmitted at start of transmission (BOT) when PTT ID is enabled. Up to 15 digits: 0-9, A-D, *, #">Start Code (BOT)</label>
-                        <input type="text" id="dtmfBotCode" maxlength="15" class="text-input" pattern="[0-9A-D*#]{0,15}" placeholder="*123#">
+                        <input type="text" id="dtmfBotCode" maxlength="7" class="text-input" pattern="[0-9A-D*#]{0,7}" placeholder="*123#">
                     </div>
                     <div class="setting-row">
                         <label for="dtmfEotCode" title="DTMF sequence transmitted at end of transmission (EOT) when PTT ID is enabled. Up to 15 digits: 0-9, A-D, *, #">End Code (EOT)</label>
-                        <input type="text" id="dtmfEotCode" maxlength="15" class="text-input" pattern="[0-9A-D*#]{0,15}" placeholder="#123*">
+                        <input type="text" id="dtmfEotCode" maxlength="7" class="text-input" pattern="[0-9A-D*#]{0,7}" placeholder="#123*">
                     </div>
                 </div>
 
                 <div class="settings-group">
                     <h3>DTMF Group Calling</h3>
                     <div class="setting-row">
-                        <label for="dtmfGroupCode" title="Select which group call code to activate, or special keys like *, #, A-D">Group Code Selector</label>
+                        <label for="dtmfGroupCode" title="Select which group call code to activate, or special keys like *, #, A-D. Firmware 1.0.50 does not read it.">Group Code Selector (no effect)</label>
                         <select id="dtmfGroupCode">
                             <option value="0x00">Off</option>
                             <option value="0xFF">Disabled</option>
@@ -824,7 +838,7 @@
                 <div class="settings-group">
                     <h3>Unknown Settings</h3>
                     <div class="setting-row">
-                        <label for="onlyChMode" title="Windows CPS setting 'Only CH Mode'. Purpose unknown - testing shows VFO mode still works when enabled. May affect other radio behavior.">Only CH Mode</label>
+                        <label for="onlyChMode" title="Windows CPS setting 'Only CH Mode'. VFO mode still works when enabled. Firmware 1.0.50 does not read it.">Only CH Mode (no effect)</label>
                         <input type="checkbox" id="onlyChMode">
                     </div>
                 </div>
@@ -857,7 +871,7 @@
                     </div>
                     <div class="setting-row">
                         <label for="dtmfStunCode" title="DTMF code to remotely disable this radio's transmit/receive. Up to 15 digits: 0-9, A-D, *, #">STUN Code</label>
-                        <input type="text" id="dtmfStunCode" maxlength="15" class="text-input" pattern="[0-9A-D*#]{0,15}" placeholder="">
+                        <input type="text" id="dtmfStunCode" maxlength="8" class="text-input" pattern="[0-9A-D*#]{0,8}" placeholder="">
                     </div>
                     <div class="setting-row">
                         <label for="kill" title="Enable remote KILL feature - permanently disables radio until revived via special DTMF code">KILL Enable</label>
@@ -865,7 +879,7 @@
                     </div>
                     <div class="setting-row">
                         <label for="dtmfKillCode" title="DTMF code to permanently disable this radio until revived. Up to 15 digits. USE WITH CAUTION!">KILL Code</label>
-                        <input type="text" id="dtmfKillCode" maxlength="15" class="text-input" pattern="[0-9A-D*#]{0,15}" placeholder="">
+                        <input type="text" id="dtmfKillCode" maxlength="8" class="text-input" pattern="[0-9A-D*#]{0,8}" placeholder="">
                     </div>
                 </div>
 
