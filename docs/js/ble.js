@@ -25,7 +25,9 @@ const BLE = {
         ham: 0x10
     }),
 
-    // Write ranges by mode
+    // Write ranges by mode: [start, end, mask]. Only these bytes change in the radio (only the
+    // bits of the mask, if there is one). A block that is not covered whole is read from the
+    // radio first, see planWrite().
     WRITE_RANGES_ALL: [
         [0x0000, 0x13C0],  // Channels, names, settings
         [0x1800, 0x18E0],  // DTMF/ANI system
@@ -51,9 +53,10 @@ const BLE = {
     ],
 
     WRITE_RANGES_FM: [
-        [0x0CA0, 0x0CB0],  // FM mode flag at 0xCA2 bit 7
-        [0x0CD0, 0x0D40],  // 25 FM channels × 4 bytes
-        [0x1940, 0x1980],  // FM scan bitmap + FM VFO frequency
+        [0x0CA2, 0x0CA3, 0x80],  // FM mode flag, bit 7: the other bits are not FM settings
+        [0x0CD0, 0x0D34],  // 25 FM channels × 4 bytes
+        [0x1940, 0x1944],  // FM scan bitmap
+        [0x1970, 0x1974],  // FM VFO frequency
     ],
 
     // State
@@ -71,6 +74,8 @@ const BLE = {
     readReject: null,
     expectedAddress: 0,
     progressCallback: null,
+
+    blockReadResolve: null,  // Waiting for one block, see readBlock()
 
     // Write state (for ACK handling)
     writeAckResolve: null,
@@ -227,6 +232,7 @@ const BLE = {
         this.writeAckResolve = null;
         this.writeAckReject = null;
         this.pendingAckCount = 0;
+        this.blockReadResolve = null;
 
         if (typeof this.onDisconnect === 'function') {
             this.onDisconnect();
@@ -256,6 +262,11 @@ const BLE = {
             } else {
                 this.pendingAckCount++;
             }
+            return;
+        }
+
+        if (this.blockReadResolve) {
+            this.blockReadResolve(data);
             return;
         }
 
@@ -412,11 +423,65 @@ const BLE = {
     },
 
     /**
+     * Read one block inside a session that is already open
+     * @param {number} addr - Block address
+     * @param {number} timeout - Timeout in milliseconds
+     * @returns {Promise<Uint8Array>} The 32 bytes
+     */
+    async readBlock(addr, timeout = 2000) {
+        const name = `0x${addr.toString(16).toUpperCase().padStart(4, '0')}`;
+        let timer = null;
+        const answer = new Promise((resolve, reject) => {
+            this.blockReadResolve = (data) => {
+                // 'W' + address + length + data[32] + checksum
+                if (data.length !== 5 + this.CHUNK_SIZE || data[0] !== 0x57 ||
+                    (data[1] << 8 | data[2]) !== addr || data[3] !== this.CHUNK_SIZE) return;
+                const block = data.slice(4, 4 + this.CHUNK_SIZE);
+                if ((block.reduce((a, b) => a + b, 0) & 0xFF) !== data[4 + this.CHUNK_SIZE]) {
+                    reject(new Error(`Read failed at address ${name}: wrong checksum`));
+                    return;
+                }
+                resolve(block);
+            };
+            timer = setTimeout(() => reject(new Error(`Read failed at address ${name}: no answer`)), timeout);
+        });
+        answer.catch(() => {});  // it may fail while the request is still being sent
+
+        try {
+            this.trace(`> request memory block ${name}`);
+            await this.write(new Uint8Array([0x52, addr >> 8, addr & 0xFF, this.CHUNK_SIZE]));
+            return await answer;
+        } finally {
+            clearTimeout(timer);
+            this.blockReadResolve = null;
+        }
+    },
+
+    /**
+     * Split the ranges into the aligned 32-byte blocks that the protocol requires
+     * @param {Array} ranges - [start, end, mask] list
+     * @returns {Array} { addr, mask } by address; mask has, for each byte, the bits to change
+     */
+    planWrite(ranges) {
+        const blocks = new Map();
+        for (const [start, end, bits = 0xFF] of ranges) {
+            for (let i = start; i < end; i++) {
+                const addr = i - i % this.CHUNK_SIZE;
+                if (!blocks.has(addr)) {
+                    blocks.set(addr, new Uint8Array(this.CHUNK_SIZE));
+                }
+                blocks.get(addr)[i - addr] |= bits;
+            }
+        }
+        return Array.from(blocks, ([addr, mask]) => ({ addr, mask })).sort((a, b) => a.addr - b.addr);
+    },
+
+    /**
      * Write memory to the radio
      * Based on ODMaster protocol analysis - requires checksum and ACK waiting
      * @param {Uint8Array} data - Memory contents to write
      * @param {Function} onProgress - Progress callback (0-1)
-     * @param {string} mode - Write mode: 'all', 'settings', or 'channels'
+     * @param {string} mode - Write mode: 'all', 'settings', 'channels' or 'fm'
      */
     async writeMemory(data, onProgress, mode = 'all') {
         if (!this.connected) {
@@ -487,57 +552,49 @@ const BLE = {
                 this.trace('Write scope: all supported ranges');
         }
 
-        let totalBytes = 0;
-        for (const [start, end] of writeRanges) {
-            totalBytes += end - start;
+        const blocks = this.planWrite(writeRanges);
+
+        // What is not ours in a block has to stay as it is in this radio, and `data` may come from
+        // another one (a loaded file). Read it before writing anything: if it fails, nothing changed.
+        for (const block of blocks) {
+            const chunk = data.slice(block.addr, block.addr + this.CHUNK_SIZE);
+            if (block.mask.some(bits => bits !== 0xFF)) {
+                const current = await this.readBlock(block.addr);
+                block.data = chunk.map((v, i) => (v & block.mask[i]) | (current[i] & ~block.mask[i]));
+            } else {
+                block.data = chunk;
+            }
         }
 
-        let bytesWritten = 0;
-        for (const [rangeStart, rangeEnd] of writeRanges) {
-            this.trace(`Write range: 0x${rangeStart.toString(16).toUpperCase().padStart(4, '0')}-0x${(rangeEnd - 1).toString(16).toUpperCase().padStart(4, '0')}`);
-            for (let addr = rangeStart; addr < rangeEnd && addr < data.length; addr += this.CHUNK_SIZE) {
-                const addrHi = (addr >> 8) & 0xFF;
-                const addrLo = addr & 0xFF;
-                const actualLen = Math.min(this.CHUNK_SIZE, rangeEnd - addr, data.length - addr);
-                // The protocol requires 32 bytes. When the range ends inside the block, the rest
-                // is the data that was read, so that the radio keeps it.
-                const chunk = data.slice(addr, addr + this.CHUNK_SIZE);
+        let blocksWritten = 0;
+        for (const { addr, data: chunk } of blocks) {
+            // Checksum: sum of the 32 bytes, mod 256
+            const checksum = chunk.reduce((a, b) => a + b, 0) & 0xFF;
 
-                const paddedChunk = new Uint8Array(this.CHUNK_SIZE);
-                paddedChunk.fill(0xFF);
-                paddedChunk.set(chunk, 0);
+            // Packet format: W + addrHi + addrLo + 0x20 + data[32] + checksum
+            const packet = new Uint8Array(5 + this.CHUNK_SIZE);
+            packet[0] = 0x57; // 'W'
+            packet[1] = (addr >> 8) & 0xFF;
+            packet[2] = addr & 0xFF;
+            packet[3] = this.CHUNK_SIZE; // Always 0x20 (32)
+            packet.set(chunk, 4);
+            packet[4 + this.CHUNK_SIZE] = checksum;
 
-                // Calculate checksum on padded data (sum of all 32 bytes, mod 256)
-                let checksum = 0;
-                for (let i = 0; i < this.CHUNK_SIZE; i++) {
-                    checksum = (checksum + paddedChunk[i]) & 0xFF;
-                }
+            this.trace(`> write block 0x${addr.toString(16).toUpperCase().padStart(4, '0')} (checksum 0x${checksum.toString(16).toUpperCase().padStart(2, '0')})`);
+            await this.write(packet);
 
-                // Packet format: W + addrHi + addrLo + 0x20 + data[32] + checksum
-                const packet = new Uint8Array(5 + this.CHUNK_SIZE);
-                packet[0] = 0x57; // 'W'
-                packet[1] = addrHi;
-                packet[2] = addrLo;
-                packet[3] = this.CHUNK_SIZE; // Always 0x20 (32)
-                packet.set(paddedChunk, 4);
-                packet[4 + this.CHUNK_SIZE] = checksum;
+            // Wait for ACK (0x06) after each packet
+            try {
+                await this.waitForAck(2000);
+            } catch (e) {
+                console.error(`Write failed at 0x${addr.toString(16)}: no ACK`);
+                this.trace(`Write failed at 0x${addr.toString(16).toUpperCase().padStart(4, '0')}: radio did not ACK`, 'error');
+                throw new Error(`Write failed at address 0x${addr.toString(16)}: no ACK`);
+            }
 
-                this.trace(`> write block 0x${addr.toString(16).toUpperCase().padStart(4, '0')} (checksum 0x${checksum.toString(16).toUpperCase().padStart(2, '0')})`);
-                await this.write(packet);
-
-                // Wait for ACK (0x06) after each packet
-                try {
-                    await this.waitForAck(2000);
-                } catch (e) {
-                    console.error(`Write failed at 0x${addr.toString(16)}: no ACK`);
-                    this.trace(`Write failed at 0x${addr.toString(16).toUpperCase().padStart(4, '0')}: radio did not ACK`, 'error');
-                    throw new Error(`Write failed at address 0x${addr.toString(16)}: no ACK`);
-                }
-
-                bytesWritten += actualLen;
-                if (onProgress) {
-                    onProgress(bytesWritten / totalBytes);
-                }
+            blocksWritten++;
+            if (onProgress) {
+                onProgress(blocksWritten / blocks.length);
             }
         }
         console.log('Write complete!');

@@ -30,6 +30,41 @@ function fakeService(answer) {
     return { listeners, getCharacteristic: async (id) => ({ 0xFF21: notify, 0xFF22: write })[id] };
 }
 
+/* The programming protocol as the firmware does it (cps_dispatch): one step at a time, 32-byte blocks. */
+function fakeRadio(contents, fault) {
+    const memory = contents.slice();
+    let state = 0;
+    const send = (bytes) => BLE.handleNotification({ target: { value: new DataView(Uint8Array.from(bytes).buffer) } });
+    const sum = (bytes) => bytes.reduce((a, b) => a + b, 0) & 0xFF;
+    BLE.writeChar = {
+        writeValue: async (p) => {
+            const addr = p[1] << 8 | p[2];
+            if (state === 0) {
+                if (p[0] === 0x50 && p.length === 7) { state = 1; send([6]); }
+            } else if (state === 1) {
+                assert.equal(p[0], 2);
+                state = 2;
+                send([0x50, 0x33, 0x31, 0x31, 0x38, 0x33, 0xFF, 0xFF]);
+            } else if (state === 2) {
+                assert.equal(p[0], 6);
+                state = 3;
+                send([6]);
+            } else if (p[0] === 0x52) {
+                assert.deepEqual([p.length, p[3], addr % 32], [4, 32, 0]);
+                if (fault === 'silent') return;
+                const data = memory.slice(addr, addr + 32);
+                send([0x57, p[1], p[2], 32, ...data, fault === 'checksum' ? sum(data) ^ 1 : sum(data)]);
+            } else {
+                assert.deepEqual([p[0], p.length, p[3], addr % 32], [0x57, 37, 32, 0]);
+                assert.equal(sum(p.slice(4, 36)), p[36]);
+                memory.set(p.slice(4, 36), addr);
+                send([6]);
+            }
+        }
+    };
+    return { memory };
+}
+
 async function main() {
     BLE.service = fakeService('+VERSION: TID H3 SLAVE Module V1.0.50\r\nOK');
     assert.equal(await BLE.readFirmwareVersion(200), 'V1.0.50');
@@ -40,27 +75,41 @@ async function main() {
     BLE.service = { getCharacteristic: async () => { throw new Error('not found'); } }; // or without the characteristic
     assert.equal(await BLE.readFirmwareVersion(20), null);
 
-    // Writing back what was read leaves every byte as it was, also after the end of each range
-    const original = Uint8Array.from({ length: 0x4000 }, (_, i) => (i * 7 + (i >> 8)) & 0xFF);
-    for (const mode of ['all', 'settings', 'channels', 'fm']) {
-        const radio = original.slice();
-        const written = new Set();
-        BLE.connected = true;
-        BLE.delay = async () => {};
-        BLE.waitForAck = async () => true;
-        BLE.writeString = async () => {};
-        BLE.write = async (p) => {
-            if (p[0] !== 0x57 || p.length !== 37) return;
-            const addr = p[1] << 8 | p[2];
-            assert.equal(p.slice(4, 36).reduce((a, b) => a + b, 0) & 0xFF, p[36]);
-            radio.set(p.slice(4, 36), addr);
-            written.add(addr);
-        };
+    // A radio with other contents than the image being written (a file from another radio):
+    // only the bytes of each mode change
+    const image = Uint8Array.from({ length: 0x4000 }, (_, i) => (i * 7 + (i >> 8)) & 0xFF);
+    const target = image.map((v) => v ^ 0xFF); // every bit is different
+    const owned = {
+        all: [[0x0000, 0x13C0], [0x1800, 0x18E0], [0x1900, 0x1980], [0x1C00, 0x1C40], [0x1F00, 0x1F40], [0x3000, 0x3024]],
+        settings: [[0x0C90, 0x0CD0], [0x1800, 0x18E0], [0x1950, 0x1980], [0x1C00, 0x1C40], [0x1F00, 0x1F40], [0x3000, 0x3024]],
+        channels: [[0x0000, 0x0C80], [0x0D40, 0x1380], [0x1900, 0x1940]],
+        fm: [[0x0CD0, 0x0D34], [0x1940, 0x1944], [0x1970, 0x1974]]
+    };
+    BLE.connected = true;
+    BLE.delay = async () => {};
+    BLE.pendingAckCount = 0;
+    for (const [mode, ranges] of Object.entries(owned)) {
+        const expected = target.slice();
+        for (const [start, end] of ranges) expected.set(image.slice(start, end), start);
+        if (mode === 'fm') expected[0x0CA2] = (target[0x0CA2] & 0x7F) | (image[0x0CA2] & 0x80);
+
+        const radio = fakeRadio(target);
         let progress = 0;
-        await BLE.writeMemory(original, (v) => { progress = v; }, mode);
-        assert.ok(written.size > 0);
+        await BLE.writeMemory(image, (v) => { progress = v; }, mode);
         assert.equal(progress, 1);
-        assert.deepEqual(radio, original, mode);
+        assert.deepEqual(radio.memory, expected, mode);
+        assert.equal(BLE.blockReadResolve, null);
+    }
+
+    // If the radio cannot be read, or answers garbage, nothing is written
+    for (const fault of ['silent', 'checksum']) {
+        const radio = fakeRadio(target, fault);
+        const readBlock = BLE.readBlock;
+        BLE.readBlock = (addr) => readBlock.call(BLE, addr, 20);
+        await assert.rejects(BLE.writeMemory(image, null, 'fm'), /Read failed at address 0x0CA0/);
+        BLE.readBlock = readBlock;
+        assert.deepEqual(radio.memory, target);
+        assert.equal(BLE.blockReadResolve, null);
     }
     console.log('BLE session tests passed');
 }

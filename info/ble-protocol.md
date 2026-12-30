@@ -35,7 +35,7 @@ It is the same text that the radio shows in its menu. No programming session is 
 [0x52, addrHi, addrLo, 0x20]
 
 // Response format:
-[0x57, addrHi, addrLo, len, ...data]  // 'W' + address + length + payload
+[0x57, addrHi, addrLo, len, ...data, checksum]  // 'W' + address + length + payload + sum of the payload, mod 256
 ```
 
 ## Write Command
@@ -45,6 +45,10 @@ It is the same text that the radio shows in its menu. No programming session is 
 **Write Protocol:**
 - MUST send 32-byte packets - radio ignores shorter ones
 - All write ranges should be 32-byte aligned
+
+- Blocks are always 32 bytes. When only part of a block has to change, read it first in the
+  same session (`R` works after the write handshake) and send back the rest as it was. Do not
+  take the rest from a loaded file: it may come from another radio.
 
 ### Packet Format
 
