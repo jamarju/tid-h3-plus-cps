@@ -70,6 +70,11 @@ async function main() {
     assert.equal(await BLE.readFirmwareVersion(200), 'V1.0.50');
     assert.equal(BLE.service.listeners.size, 0);
 
+    for (const version of ['Silbo 1.0 5837d05', 'Silbo 12.3 5837d05+']) {
+        BLE.service = fakeService(`+VERSION: TID H3 SLAVE Module ${version}\r\nOK`);
+        assert.equal(await BLE.readFirmwareVersion(200), version);
+    }
+
     BLE.service = fakeService(null); // a radio that does not answer
     assert.equal(await BLE.readFirmwareVersion(20), null);
     BLE.service = { getCharacteristic: async () => { throw new Error('not found'); } }; // or without the characteristic
@@ -111,8 +116,8 @@ async function main() {
         assert.deepEqual(radio.memory, target);
         assert.equal(BLE.blockReadResolve, null);
     }
-    // Only the custom firmware says "custom"
-    for (const [version, format] of [['V1.0.50', 0], [null, 0], ['custom', 0], ['customized', 0], ['custom1-5837d05', 1], ['custom12-5837d05-dirty', 12]]) {
+    // Only the custom firmware says "Silbo"
+    for (const [version, format] of [['V1.0.50', 0], [null, 0], ['Silbo', 0], ['Silbo1.0', 0], ['Silbo 1.0 5837d05', 1], ['Silbo 12.3 5837d05+', 12]]) {
         assert.equal(BLE.parseCustomFormat(version), format);
     }
 

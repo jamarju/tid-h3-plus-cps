@@ -66,9 +66,9 @@ const BLE = {
     notifyChar: null,
     writeChar: null,
     connected: false,
-    firmwareVersion: null,  // e.g. 'V1.0.50', or 'custom1-dbb6fc4-dirty'; null if the radio does not tell
-    customFormat: 0,        // Number after 'custom' in the version: what the custom firmware adds to
-                            // the memory map. 0 = stock. Kept after disconnecting, for the data read
+    firmwareVersion: null,  // e.g. 'V1.0.50', or 'Silbo 1.0 dbb6fc4'; null if the radio does not tell
+    customFormat: 0,        // First number of the version of Silbo, the custom firmware: what it adds
+                            // to the memory map. 0 = stock. Kept after disconnecting, for the data read
 
     // Power of a channel in the custom firmware, by the number in bits 2, 6 and 7 of byte 14
     POWER_LEVELS: Object.freeze([null, 'MIN', '0.1W', '0.5W', '1W', '2W', '3W', 'MAX']),
@@ -118,7 +118,7 @@ const BLE = {
      * @returns {number} 0 for the stock firmware (or unknown), from 1 up for the custom one
      */
     parseCustomFormat(version) {
-        const match = /^custom(\d+)(-|$)/.exec(version || '');
+        const match = /^Silbo (\d+)\./.exec(version || '');
         return match ? parseInt(match[1], 10) : 0;
     },
 
@@ -268,7 +268,7 @@ const BLE = {
             const answer = new Promise(resolve => {
                 onAnswer = (event) => {
                     const text = new TextDecoder().decode(event.target.value);
-                    const match = /^\+VERSION:.*?(\S+)\s*\r?\nOK/.exec(text);
+                    const match = /^\+VERSION:\s*(?:.*Module )?(.*?)\s*\r?\nOK/.exec(text);
                     if (match) resolve(match[1]);
                 };
                 notifyChar.addEventListener('characteristicvaluechanged', onAnswer);
