@@ -134,6 +134,14 @@ const App = {
     },
 
     /**
+     * Show what the firmware has: the stock one or the custom one (BLE.customFormat)
+     */
+    updateFirmware() {
+        Grid.updatePowerOptions();
+        Settings.updatePowerOptions();
+    },
+
+    /**
      * Update UI based on connection state
      */
     updateUI() {
@@ -161,6 +169,7 @@ const App = {
             this.setStatus('Connecting...');
             await BLE.connect();
             this.connected = true;
+            this.updateFirmware();
             this.setStatus('Connected to ' + (BLE.device?.name || 'device'));
             this.updateUI();
         } catch (err) {
@@ -322,6 +331,11 @@ const App = {
 
             // Parse raw binary data
             this.rawData = result.rawData;
+            if (!this.connected) {
+                // No radio to ask: the powers in the file tell
+                BLE.customFormat = BLE.hasPowerLevels(this.rawData) ? 1 : 0;
+                this.updateFirmware();
+            }
             const parsed = BLE.parseMemory(this.rawData);
 
             Grid.update(parsed.channels);

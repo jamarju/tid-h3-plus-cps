@@ -66,7 +66,12 @@ const BLE = {
     notifyChar: null,
     writeChar: null,
     connected: false,
-    firmwareVersion: null,  // e.g. 'V1.0.50'; null if the radio does not tell
+    firmwareVersion: null,  // e.g. 'V1.0.50', or 'custom1-dbb6fc4-dirty'; null if the radio does not tell
+    customFormat: 0,        // Number after 'custom' in the version: what the custom firmware adds to
+                            // the memory map. 0 = stock. Kept after disconnecting, for the data read
+
+    // Power of a channel in the custom firmware, by the number in bits 2, 6 and 7 of byte 14
+    POWER_LEVELS: Object.freeze([null, 'MIN', '0.1W', '0.5W', '1W', '2W', '3W', 'MAX']),
 
     // Read state
     readBuffer: null,
@@ -105,6 +110,81 @@ const BLE = {
             default:
                 return 'unknown';
         }
+    },
+
+    /**
+     * Format of the memory map of a firmware version.
+     * @param {string|null} version - What the radio answers to AT+GMR
+     * @returns {number} 0 for the stock firmware (or unknown), from 1 up for the custom one
+     */
+    parseCustomFormat(version) {
+        const match = /^custom(\d+)(-|$)/.exec(version || '');
+        return match ? parseInt(match[1], 10) : 0;
+    },
+
+    /**
+     * The custom firmware has seven powers for each channel; the stock one, two.
+     * @returns {Array<string>} What can be chosen
+     */
+    getPowerOptions() {
+        return this.customFormat >= 1 ? ['LOW', ...this.POWER_LEVELS.slice(1)] : ['LOW', 'HIGH'];
+    },
+
+    /**
+     * A power as the current firmware has it: what the other one calls MAX is HIGH here, etc.
+     * @param {string} power - Any power
+     * @returns {string} One of getPowerOptions()
+     */
+    convertPower(power) {
+        const high = ['HIGH', 'MAX', '3W'].includes(power);
+        if (this.customFormat >= 1) {
+            return power === 'HIGH' ? 'MAX' : this.POWER_LEVELS.includes(power) && power ? power : 'LOW';
+        }
+        return high ? 'HIGH' : 'LOW';
+    },
+
+    /**
+     * Power in byte 14 of a channel or VFO. Bit 4 is always H (1) or L (0). The custom firmware has
+     * the level in bits 2, 6 and 7 (0 = none), which the stock one does not use; it only counts if it
+     * agrees with bit 4: 3W and MAX are an H, the others an L. LOW is an L without a level.
+     * @param {number} flags - Byte 14
+     * @returns {string} One of getPowerOptions()
+     */
+    decodePower(flags) {
+        if (this.customFormat < 1) return (flags & 0x10) ? 'HIGH' : 'LOW';
+        const level = ((flags >> 2) & 1) | ((flags >> 5) & 6);
+        if (flags & 0x30) return this.convertPower(level === 6 ? '3W' : 'MAX');
+        return this.convertPower(level >= 1 && level <= 5 ? this.POWER_LEVELS[level] : 'LOW');
+    },
+
+    /**
+     * Bits of byte 14 for a power. With the stock firmware only bit 4 is set.
+     * @param {string} power - Any power
+     * @returns {number} Bits 2, 4, 6 and 7
+     */
+    encodePower(power) {
+        const high = ['HIGH', 'MAX', '3W'].includes(power) ? 0x10 : 0;
+        const level = this.POWER_LEVELS.indexOf(power);
+        if (this.customFormat < 1 || level < 1) return high;
+        return high | ((level & 1) << 2) | ((level & 6) << 5);
+    },
+
+    /**
+     * Whether a memory has powers that only the custom firmware knows (for files, which do not say
+     * from which firmware they are).
+     * @param {Uint8Array} data - Raw memory
+     * @returns {boolean}
+     */
+    hasPowerLevels(data) {
+        const records = [0x1950, 0x1960];
+        for (let i = 0; i < this.TOTAL_CHANNELS; i++) {
+            if (data[0x1900 + (i >> 3)] & (1 << (i & 7))) records.push(0x0010 + i * 16);
+        }
+        return records.some(offset => {
+            const flags = data[offset + 14];
+            const level = ((flags >> 2) & 1) | ((flags >> 5) & 6);
+            return flags !== 0xFF && level !== 0 && (level >= 6) === !!(flags & 0x30);
+        });
     },
 
     /**
@@ -154,6 +234,7 @@ const BLE = {
             if (!this.connected) {
                 throw new Error('Radio disconnected');
             }
+            this.customFormat = this.parseCustomFormat(this.firmwareVersion);
             return true;
         } catch (err) {
             console.error('BLE connect error:', err);
@@ -641,7 +722,7 @@ const BLE = {
             frequencyHop: false,
             decode: 'OFF',
             encode: 'OFF',
-            txPower: 'HIGH',
+            txPower: this.convertPower('HIGH'),
             bandwidth: 'W',
             busyLock: false,
             pttId: 'OFF',
@@ -721,7 +802,7 @@ const BLE = {
             frequencyHop: !!(flags2 & 0x20),        // Byte 13, bit 5
             decode: this.decodeTone(rxTone),
             encode: this.decodeTone(txTone),
-            txPower: (flags3 & 0x10) ? 'HIGH' : 'LOW',  // Byte 14, bit 4
+            txPower: this.decodePower(flags3),          // Byte 14, bit 4; custom firmware: bits 2, 6-7 too
             bandwidth: (flags3 & 0x08) ? 'N' : 'W',     // Byte 14, bit 3 (inverted: 1=N, 0=W)
             busyLock: !!(flags2 & 0x04),            // Byte 13, bit 2
             pttId: pttIdMap[pttIdVal],              // Byte 13, bits 6-7
@@ -776,7 +857,7 @@ const BLE = {
             scramble: scramble,
             busyLock: !!(flags2 & 0x04),           // Byte 13, bit 2 (assumed same as channel)
             bandwidth: (flags3 & 0x08) ? 'N' : 'W', // Byte 14, bit 3
-            txPower: (flags3 & 0x10) ? 'HIGH' : 'LOW', // Byte 14, bit 4
+            txPower: this.decodePower(flags3),     // Byte 14, bit 4; custom firmware: bits 2, 6-7 too
             offsetDir: offsetDirMap[offsetDir],
             offset: offsetValue,
             modulation: modulation                  // Byte 15: 0=FM, 1=AM
@@ -1405,7 +1486,7 @@ const BLE = {
         // Byte 14: bit 3=Bandwidth (inverted: 1=N, 0=W), bit 4=Power
         let flags3 = 0;
         if (channel.bandwidth === 'N') flags3 |= 0x08;  // Bit 3 (inverted)
-        if (channel.txPower === 'HIGH') flags3 |= 0x10; // Bit 4
+        flags3 |= this.encodePower(channel.txPower);    // Bit 4; custom firmware: bits 2, 6-7 too
         buffer[offset + 14] = flags3;
 
         // Byte 15: Modulation (0=FM, 1=AM) - discovered Session 19
@@ -1456,7 +1537,7 @@ const BLE = {
         const offsetDirMap = { 'OFF': 0, '-': 1, '+': 2 };
         flags3 |= (offsetDirMap[vfo.offsetDir] || 0) & 0x03;
         if (vfo.bandwidth === 'N') flags3 |= 0x08;
-        if (vfo.txPower === 'HIGH') flags3 |= 0x10;
+        flags3 |= this.encodePower(vfo.txPower);
         buffer[offset + 14] = flags3;
 
         // Byte 15: Modulation (0=FM, 1=AM)

@@ -431,8 +431,8 @@ const Settings = {
         if (el.type === 'checkbox') {
             this.settings[vfoKey][key] = el.checked;
         } else if (el.tagName === 'SELECT') {
-            const value = parseInt(el.value);
-            this.settings[vfoKey][key] = isNaN(value) ? el.value : value;
+            // Only whole numbers: '2W' is a power
+            this.settings[vfoKey][key] = /^\d+$/.test(el.value) ? parseInt(el.value, 10) : el.value;
         } else if (el.type === 'number') {
             // Channel number field
             const value = parseInt(el.value);
@@ -504,10 +504,27 @@ const Settings = {
     },
 
     /**
+     * Offer the powers of the current firmware for the VFOs, and convert the chosen ones to them
+     */
+    updatePowerOptions() {
+        for (const [key, id] of [['vfoA', 'vfoATxPower'], ['vfoB', 'vfoBTxPower']]) {
+            const select = document.getElementById(id);
+            select.replaceChildren(...BLE.getPowerOptions().map(power =>
+                new Option({ LOW: 'Low', HIGH: 'High', MIN: 'Min', MAX: 'Max' }[power] || power, power)));
+            const vfo = this.settings && this.settings[key];
+            if (vfo) {
+                vfo.txPower = BLE.convertPower(vfo.txPower);
+                select.value = vfo.txPower;
+            }
+        }
+    },
+
+    /**
      * Update settings with new data
      * @param {Object} settings - New settings object
      */
     update(settings) {
+        this.updatePowerOptions();
         this.settings = settings;
         this.originalRadioMode = settings?.radioMode ?? null;
         this.loadToForm();

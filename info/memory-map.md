@@ -76,6 +76,7 @@ Record layout (offsets are relative to a channel’s base):
 
 - Bit 3 (0x08): Bandwidth (0=wide, 1=narrow) (inverted)
 - Bit 4 (0x10): TX power (0=low, 1=high)
+- Bits 2, 6–7 (0xC4): unused by the stock firmware. The custom one (`AT+GMR` answers `custom1-...`) keeps here the power level, 1 to 7: minimum, 0.1, 0.5, 1, 2, 3 W, maximum (bit 2 is the lowest bit of the number). 0 = none. Levels 6 and 7 go with bit 4 set, the others with it clear; if not, only bit 4 counts. Same in the VFO records.
 
 **Frequency encoding example (BCD little-endian):**
 

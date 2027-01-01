@@ -67,6 +67,17 @@ const Grid = {
     })(),
 
     /**
+     * Offer the powers of the current firmware, and convert those of the channels to them
+     */
+    updatePowerOptions() {
+        this.columns.find(col => col.key === 'txPower').options = BLE.getPowerOptions();
+        for (const channel of this.channels) {
+            channel.txPower = BLE.convertPower(channel.txPower);
+        }
+        this.render();
+    },
+
+    /**
      * Initialize the grid
      * @param {Array} channels - Channel data array
      */
@@ -523,7 +534,7 @@ const Grid = {
         channel.frequencyHop = false;
         channel.decode = 'OFF';
         channel.encode = 'OFF';
-        channel.txPower = 'HIGH';
+        channel.txPower = BLE.convertPower('HIGH');
         channel.bandwidth = 'W';
         channel.modulation = 'FM';
         channel.busyLock = false;
