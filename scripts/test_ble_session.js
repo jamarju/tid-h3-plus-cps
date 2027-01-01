@@ -111,6 +111,37 @@ async function main() {
         assert.deepEqual(radio.memory, target);
         assert.equal(BLE.blockReadResolve, null);
     }
+    // Only the custom firmware says "custom"
+    for (const [version, format] of [['V1.0.50', 0], [null, 0], ['custom', 0], ['customized', 0], ['custom1-5837d05', 1], ['custom12-5837d05-dirty', 12]]) {
+        assert.equal(BLE.parseCustomFormat(version), format);
+    }
+
+    // Powers: with the stock firmware only bit 4 counts; with the custom one each has its bits, and its H or L
+    BLE.customFormat = 0;
+    for (let b = 0; b < 256; b++) assert.equal(BLE.decodePower(b), b & 0x10 ? 'HIGH' : 'LOW');
+    assert.deepEqual([...BLE.getPowerOptions()].map((p) => BLE.encodePower(p)), [0, 0x10]);
+    BLE.customFormat = 1;
+    assert.deepEqual([...BLE.getPowerOptions()].map((p) => BLE.encodePower(p)), [0, 0x04, 0x40, 0x44, 0x80, 0x84, 0xD0, 0xD4]);
+    for (const p of BLE.getPowerOptions()) assert.equal(BLE.decodePower(BLE.encodePower(p)), p);
+    assert.deepEqual([BLE.decodePower(0x94), BLE.decodePower(0xC4)], ['MAX', 'LOW']); // it does not agree with H or L
+
+    // The lock of the custom firmware: it is open after a while, or already, or never
+    BLE.delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms / 100));
+    for (const opens of [3, 0, Infinity]) {
+        let questions = 0, others = 0, told = 0;
+        BLE.writeChar = {
+            writeValue: async (p) => {
+                if (new TextDecoder().decode(p.slice(0, 5)) !== 'H3MSB') { others++; return; }
+                assert.deepEqual([p.length, p[5]], [6, 0]); // 1 would ask for a number
+                const value = Uint8Array.from([0x4D, 0x42, questions++ >= opens ? 1 : 0, ...new Array(16).fill(7)]);
+                BLE.handleNotification({ target: { value: new DataView(value.buffer) } });
+            }
+        };
+        const done = BLE.unlock(() => { told++; }, opens === Infinity ? 50 : 5000);
+        await (opens === Infinity ? assert.rejects(done, /nobody pressed MENU/) : done);
+        assert.deepEqual([others, told], opens ? [1, 1] : [0, 0]);
+        assert.equal(BLE.blockReadResolve, null);
+    }
     console.log('BLE session tests passed');
 }
 

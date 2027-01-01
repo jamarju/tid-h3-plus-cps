@@ -200,9 +200,10 @@ const BLE = {
 
     /**
      * Connect to the radio via BLE
+     * @param {Function} onLocked - Called if somebody has to press MENU on the radio (custom firmware)
      * @returns {Promise<boolean>} Connection success
      */
-    async connect() {
+    async connect(onLocked) {
         try {
             // Request device
             this.device = await navigator.bluetooth.requestDevice({
@@ -235,9 +236,15 @@ const BLE = {
                 throw new Error('Radio disconnected');
             }
             this.customFormat = this.parseCustomFormat(this.firmwareVersion);
+            if (this.customFormat >= 1) {
+                await this.unlock(onLocked);
+            }
             return true;
         } catch (err) {
             console.error('BLE connect error:', err);
+            if (this.connected) {
+                this.disconnect();
+            }
             this.connected = false;
             throw err;
         }
@@ -287,6 +294,48 @@ const BLE = {
                 notifyChar.removeEventListener('characteristicvaluechanged', onAnswer);
             }
         }
+    },
+
+    /**
+     * The custom firmware obeys nobody until somebody presses MENU on the radio, in every connection.
+     * "H3MSB" 0 asks whether it obeys already, and any other order makes the radio show the question.
+     * @param {Function} onLocked - Called if it has to be asked on the radio
+     * @param {number} timeout - Timeout in milliseconds: the question lasts one minute
+     */
+    async unlock(onLocked, timeout = 65000) {
+        const isOpen = async () => {
+            let timer = null;
+            try {
+                return await new Promise((resolve, reject) => {
+                    timer = setTimeout(() => resolve(null), 1000);
+                    this.blockReadResolve = (data) => {
+                        if (data[0] === 0x4D && data[1] === 0x42) resolve(data[2] === 1);  // "MB"
+                    };
+                    this.write(new Uint8Array([0x48, 0x33, 0x4D, 0x53, 0x42, 0])).catch(reject);
+                });
+            } finally {
+                clearTimeout(timer);
+                this.blockReadResolve = null;
+            }
+        };
+
+        const end = Date.now() + timeout;
+        let asked = false;
+        while (Date.now() < end) {
+            const open = await isOpen();
+            if (!this.connected) {
+                throw new Error('Radio disconnected');
+            }
+            if (open) return;
+            if (open === false && !asked) {
+                asked = true;
+                this.trace('> waiting for MENU on the radio');
+                if (onLocked) onLocked();
+                await this.writeString('AT+BAUD?\r\n');
+            }
+            await this.delay(500);
+        }
+        throw new Error('nobody pressed MENU on the radio. Wait half a minute before trying again');
     },
 
     /**

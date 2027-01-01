@@ -167,7 +167,7 @@ const App = {
 
         try {
             this.setStatus('Connecting...');
-            await BLE.connect();
+            await BLE.connect(() => this.setStatus('Look at the radio: press MENU on it to let this computer in'));
             this.connected = true;
             this.updateFirmware();
             this.setStatus('Connected to ' + (BLE.device?.name || 'device'));
